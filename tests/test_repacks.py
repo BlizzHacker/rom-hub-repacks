@@ -135,17 +135,61 @@ def test_rss_feed_subscription_poll_returns_latest_from_both_feeds():
 
 
 def test_query_search_combines_rss_and_wp_search_and_deduplicates():
+    extra_search_rss = """<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <item>
+      <title>Cities: Skylines – Collection, v1.21.2-f5 + 94 DLCs/Bonuses</title>
+      <link>https://fitgirl-repacks.site/cities-skylines-deluxe-edition/</link>
+      <content:encoded><![CDATA[
+        <a href="magnet:?xt=urn:btih:C1389977986A805EAC49BC5AD4608CBEAB5CF177">magnet</a>
+      ]]></content:encoded>
+    </item>
+    <item>
+      <title>Cities: Skylines II – Ultimate Edition (v1.1.12f1 + All DLCs)</title>
+      <link>https://fitgirl-repacks.site/cities-skylines-2/</link>
+      <content:encoded><![CDATA[
+        <a href="magnet:?xt=urn:btih:2222333344445555666677778888999900001111&amp;dn=Cities+Skylines+II+%5BFitGirl+Repack%5D">magnet</a>
+      ]]></content:encoded>
+    </item>
+  </channel>
+</rss>"""
     provider = _provider({
         FITGIRL_FEED: (200, FITGIRL_RSS_SAMPLE),
         DODI_FEED: (200, DODI_RSS_SAMPLE),
-        "https://fitgirl-repacks.site/?s=cities+skylines&feed=rss2": (200, FITGIRL_RSS_SAMPLE),
-        "https://dodi-repacks.site/?s=cities+skylines&feed=rss2": (200, DODI_RSS_SAMPLE),
+        "https://fitgirl-repacks.site/?s=Cities+Skylines&feed=rss2": (200, extra_search_rss),
+        "https://dodi-repacks.site/?s=Cities+Skylines&feed=rss2": (200, DODI_RSS_SAMPLE),
     })
     results = provider.search("Cities Skylines", "win", limit=10)
-    assert len(results) == 2
-    assert results[0].extra["repacker"] == "FitGirl"
-    assert results[0].extra["torrent_hash"] == "c1389977986a805eac49bc5ad4608cbeab5cf177"
-    assert results[1].extra["repacker"] == "DODI"
+    assert len(results) == 3
+    hashes = [r.extra.get("torrent_hash") for r in results if r.extra.get("torrent_hash")]
+    assert hashes.count("c1389977986a805eac49bc5ad4608cbeab5cf177") == 1
+    assert "2222333344445555666677778888999900001111" in hashes
+    assert any(r.extra["repacker"] == "DODI" for r in results)
+
+
+def test_malformed_mirror_url_is_skipped_without_aborting_search():
+    bad_fitgirl_rss = """<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <item>
+      <title>Broken Mirror Game</title>
+      <link>https://[invalid-ipv6/broken</link>
+      <content:encoded><![CDATA[
+        <a href="https://[invalid-host/file.rar">Bad Mirror</a>
+        <a href="https://datanodes.to/valid/file.rar">Good Mirror</a>
+      ]]></content:encoded>
+    </item>
+  </channel>
+</rss>"""
+    provider = _provider({
+        FITGIRL_FEED: (200, bad_fitgirl_rss),
+        DODI_FEED: (200, DODI_RSS_SAMPLE),
+    })
+    results = provider.search("latest", "win", limit=10)
+    assert any(r.extra["repacker"] == "DODI" for r in results)
+    broken = next(r for r in results if "Broken Mirror Game" in r.title)
+    assert broken.extra["mirrors"] == "https://datanodes.to/valid/file.rar"
 
 
 def test_wp_json_fallback_when_search_rss_unavailable():
@@ -210,3 +254,24 @@ def test_torrent_resolve_refuses_browser_only_result():
     )
     with pytest.raises(TorrentRefused, match="no inline magnet"):
         Torrent().resolve(result)
+
+
+def test_uppercase_xt_magnet_extracts_and_resolves_end_to_end():
+    xml = """<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <item>
+      <title>Uppercase XT Game</title>
+      <link>https://fitgirl-repacks.site/uppercase-xt/</link>
+      <content:encoded><![CDATA[
+        <a href="MAGNET:?XT=URN:BTIH:C1389977986A805EAC49BC5AD4608CBEAB5CF177&amp;DN=Uppercase+XT+Game+%5BFitGirl+Repack%5D">magnet</a>
+      ]]></content:encoded>
+    </item>
+  </channel>
+</rss>"""
+    provider = _provider({FITGIRL_FEED: (200, xml)}, config={"dodi_enabled": False})
+    results = provider.search("latest", "win", limit=5)
+    assert len(results) == 1
+    resolved = Torrent().resolve(results[0])
+    assert resolved.info_hash == "c1389977986a805eac49bc5ad4608cbeab5cf177"
+    assert resolved.name == "Uppercase XT Game [FitGirl Repack]"

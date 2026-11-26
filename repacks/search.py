@@ -121,7 +121,10 @@ def _extract_magnets(raw_html: str) -> list[str]:
 
 def _extract_mirrors(raw_html: str, page_url: str) -> list[str]:
     unescaped = html.unescape(str(raw_html or ""))
-    page_host = urlsplit(page_url).hostname or ""
+    try:
+        page_host = (urlsplit(page_url).hostname or "").lower()
+    except ValueError:
+        page_host = ""
     ignored_hosts = {
         page_host,
         "fitgirl-repacks.site",
@@ -136,7 +139,10 @@ def _extract_mirrors(raw_html: str, page_url: str) -> list[str]:
     }
     mirrors: list[str] = []
     for href in _HREF_RE.findall(unescaped):
-        host = (urlsplit(href).hostname or "").lower()
+        try:
+            host = (urlsplit(href).hostname or "").lower()
+        except ValueError:
+            continue
         if not host or host in ignored_hosts:
             continue
         if any(href.lower().endswith(ext) for ext in (".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg")):

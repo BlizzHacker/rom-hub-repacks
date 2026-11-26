@@ -67,7 +67,8 @@ class Torrent(TorrentProvider):
         hashes: list[str] = []
         names: list[str] = []
         for key, value in pairs:
-            if key == "xt":
+            key_lower = key.lower()
+            if key_lower == "xt":
                 urn = value.strip()
                 if urn.lower().startswith("urn:btih:"):
                     got = _normalise_info_hash(urn[len("urn:btih:"):])
@@ -77,7 +78,7 @@ class Torrent(TorrentProvider):
                     raise TorrentRefused(
                         "that magnet names a v2 info-hash; this host checks v1"
                     )
-            elif key == "dn":
+            elif key_lower == "dn":
                 names.append(value.strip())
 
         if not hashes:
